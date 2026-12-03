@@ -1,0 +1,11 @@
+# Lo que no se manda a Docker al construir la imagen.
+# El .env tiene las claves: en Docker llegan por variables de entorno, nunca dentro de la imagen.
+.env
+.env.*
+target/
+.git/
+.github/
+.idea/
+.vscode/
+postman/
+*.md
