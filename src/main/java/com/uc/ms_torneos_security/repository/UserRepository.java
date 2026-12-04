@@ -30,7 +30,13 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @EntityGraph(attributePaths = {"profile"})
     Optional<User> findWithProfileById(Long id);
 
+    // La lista de usuarios trae la foto de cada perfil: así llega en una sola consulta y no en una por usuario.
+    @Override
+    @EntityGraph(attributePaths = {"profile"})
+    List<User> findAll();
+
     // Usuarios activos que todavía no tienen asignado el rol indicado.
+    @EntityGraph(attributePaths = {"profile"})
     @Query("""
             SELECT u FROM User u
             WHERE u.enabled = true

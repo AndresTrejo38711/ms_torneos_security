@@ -54,7 +54,12 @@ public class DatabaseSeeder implements CommandLineRunner {
     // Rol de las HU que dicen "Como aficionado..." (Anexo 3: métodos de pago y apuestas; Anexo 4: boletos).
     // Se crea aquí, pero nadie lo recibe solo: quien se registra queda sin rol y el administrador se
     // lo asigna.
-    private static final String FAN_ROLE = "Aficionado";
+    private static final String FAN_ROLE = Role.FAN_NAME;
+
+    // Rol de los jugadores con cuenta en la plataforma (HU-GH-01: "chatear con otros hinchas o
+    // jugadores"). Como el Aficionado, se crea aquí y lo asigna el administrador. No se enlaza con la
+    // ficha del jugador de Gestión deportiva, que no tiene cuenta ni correo.
+    private static final String PLAYER_ROLE = Role.PLAYER_NAME;
 
     // Permisos de COMPETITIONS_PERMISSIONS que el Aficionado también necesita: el catálogo de métodos de
     // pago (para elegir el tipo al registrar el suyo) y ver el seguimiento en vivo de un partido (la
@@ -326,6 +331,17 @@ public class DatabaseSeeder implements CommandLineRunner {
             permission("equipos-interes", Operation.DELETE, delete(SPORTS + "/fan-teams/{teamId}"))
     );
 
+    // Módulo COMUNICACION (HU-GH-01): el chat privado entre dos usuarios, en ms_torneos_deportiva. Va al
+    // Aficionado y al Jugador. Cada uno solo ve sus conversaciones. Crear es iniciar una conversación o
+    // enviar un mensaje; actualizar es marcar como leídos. No hay eliminar: los mensajes son historial.
+    private static final List<PermissionSeed> CHAT_PERMISSIONS = List.of(
+            permission("chat", Operation.LIST, get(SPORTS + "/chat/conversations")),
+            permission("chat", Operation.VIEW, get(SPORTS + "/chat/conversations/{id}/messages")),
+            permission("chat", Operation.CREATE, post(SPORTS + "/chat/conversations"),
+                    post(SPORTS + "/chat/conversations/{id}/messages")),
+            permission("chat", Operation.UPDATE, patch(SPORTS + "/chat/conversations/{id}/read"))
+    );
+
     private final UserRepository userRepository;
 
     private final RoleRepository roleRepository;
@@ -356,6 +372,7 @@ public class DatabaseSeeder implements CommandLineRunner {
         SeededPermissions fans = findOrCreatePermissions(ModuleType.GESTION_COMPETENCIAS, FAN_PERMISSIONS);
         SeededPermissions venues = findOrCreatePermissions(ModuleType.GESTION_ESCENARIOS, VENUES_PERMISSIONS);
         SeededPermissions venueFans = findOrCreatePermissions(ModuleType.GESTION_ESCENARIOS, VENUE_FAN_PERMISSIONS);
+        SeededPermissions chat = findOrCreatePermissions(ModuleType.COMUNICACION, CHAT_PERMISSIONS);
 
         // El Administrador tiene todos los permisos. Si le falta alguno, se le vuelve a dar en cada arranque.
         Role adminRole = roleRepository.findByNameIgnoreCase(ADMIN_ROLE)
@@ -366,6 +383,7 @@ public class DatabaseSeeder implements CommandLineRunner {
         grant(adminRole, fans.all());
         grant(adminRole, venues.all());
         grant(adminRole, venueFans.all());
+        grant(adminRole, chat.all());
 
         // El Administrador deportivo recibe todos sus permisos cuando se crea el rol. Después, solo los
         // permisos que se crean en este arranque (por ejemplo, los de un anexo nuevo): a los que ya
@@ -390,7 +408,8 @@ public class DatabaseSeeder implements CommandLineRunner {
             }
         }
 
-        seedFanRole(competitions, fans, venueFans);
+        seedFanRole(competitions, fans, venueFans, chat);
+        seedPlayerRole(chat);
 
         User admin = findOrCreateAdmin();
         if (!userRoleRepository.existsByUserIdAndRoleId(admin.getId(), adminRole.getId())) {
@@ -402,20 +421,21 @@ public class DatabaseSeeder implements CommandLineRunner {
 
         log.info("Administrador listo: {} con el rol {} ({} permisos)", adminEmail, ADMIN_ROLE,
                 security.all().size() + sports.all().size() + competitions.all().size() + fans.all().size()
-                        + venues.all().size() + venueFans.all().size());
+                        + venues.all().size() + venueFans.all().size() + chat.all().size());
     }
 
     // Igual que el Administrador deportivo: todos sus permisos al crear el rol y, después, solo los que
-    // se crean en este arranque. Sus permisos son los del aficionado (Anexos 3 y 4) y los compartidos
-    // del catálogo.
+    // se crean en este arranque. Sus permisos son los del aficionado (Anexos 3 y 4), los compartidos
+    // del catálogo y el chat.
     private void seedFanRole(SeededPermissions competitions, SeededPermissions fans,
-                             SeededPermissions venueFans) {
+                             SeededPermissions venueFans, SeededPermissions chat) {
         Role fanRole = roleRepository.findByNameIgnoreCase(FAN_ROLE).orElse(null);
         if (fanRole == null) {
-            fanRole = createRole(FAN_ROLE, "Gestiona sus métodos de pago, sus apuestas, sus boletos y sus equipos de interés, y sigue los partidos en vivo");
+            fanRole = createRole(FAN_ROLE, "Gestiona sus métodos de pago, sus apuestas, sus boletos y sus equipos de interés, sigue los partidos en vivo y chatea con hinchas y jugadores");
             List<Permission> all = new ArrayList<>(fans.all());
             all.addAll(venueFans.all());
             all.addAll(sharedWithFans(competitions.all()));
+            all.addAll(chat.all());
             grant(fanRole, all);
             log.info("Rol {} creado con {} permisos", FAN_ROLE, all.size());
             return;
@@ -423,9 +443,26 @@ public class DatabaseSeeder implements CommandLineRunner {
         List<Permission> created = new ArrayList<>(fans.created());
         created.addAll(venueFans.created());
         created.addAll(sharedWithFans(competitions.created()));
+        created.addAll(chat.created());
         if (!created.isEmpty()) {
             grant(fanRole, created);
             log.info("Rol {}: recibió {} permisos nuevos", FAN_ROLE, created.size());
+        }
+    }
+
+    // El Jugador (HU-GH-01): por ahora solo el chat. Mismo criterio que los otros roles: todo al crearlo
+    // y, después, solo los permisos nuevos de su lista.
+    private void seedPlayerRole(SeededPermissions chat) {
+        Role playerRole = roleRepository.findByNameIgnoreCase(PLAYER_ROLE).orElse(null);
+        if (playerRole == null) {
+            playerRole = createRole(PLAYER_ROLE, "Chatea con hinchas y otros jugadores de la plataforma");
+            grant(playerRole, chat.all());
+            log.info("Rol {} creado con {} permisos", PLAYER_ROLE, chat.all().size());
+            return;
+        }
+        if (!chat.created().isEmpty()) {
+            grant(playerRole, chat.created());
+            log.info("Rol {}: recibió {} permisos nuevos", PLAYER_ROLE, chat.created().size());
         }
     }
 

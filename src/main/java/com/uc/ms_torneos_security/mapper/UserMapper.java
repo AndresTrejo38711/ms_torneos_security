@@ -6,6 +6,7 @@ import com.uc.ms_torneos_security.dto.user.CreateUserDTO;
 import com.uc.ms_torneos_security.dto.user.UpdateUserDTO;
 import com.uc.ms_torneos_security.dto.user.UserDetailResponseDTO;
 import com.uc.ms_torneos_security.dto.user.UserResponseDTO;
+import com.uc.ms_torneos_security.entity.Profile;
 import com.uc.ms_torneos_security.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -38,8 +39,14 @@ public class UserMapper {
                 user.getEmail(),
                 user.getAuthProvider(),
                 user.isEnabled(),
-                user.isTwoFactorEnabled()
+                user.isTwoFactorEnabled(),
+                photoOf(user)
         );
+    }
+
+    private String photoOf(User user) {
+        Profile profile = user.getProfile();
+        return profile == null ? null : profile.getPhoto();
     }
 
     public UserDetailResponseDTO toDetailResponseDTO(User user) {

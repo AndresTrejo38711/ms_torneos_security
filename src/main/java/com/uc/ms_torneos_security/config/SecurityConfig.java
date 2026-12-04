@@ -61,6 +61,10 @@ public class SecurityConfig {
                         // la URL y el método que llegan en el cuerpo.
                         .requestMatchers(HttpMethod.POST,
                                 "/api/internal/security/permissions-validation").authenticated()
+                        // Contactos del chat (HU-GH-01): igual, solo token válido; el servicio revisa
+                        // que quien pregunta pueda iniciar chats.
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/internal/security/chat-contacts").authenticated()
                         // Todo lo demás: token válido Y permiso de alguno de sus roles.
                         .anyRequest().access(dynamicAuthorizationManager)
                 )

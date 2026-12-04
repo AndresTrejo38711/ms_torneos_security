@@ -38,7 +38,8 @@ public interface UserRoleRepository extends JpaRepository<UserRole, Long> {
     @EntityGraph(attributePaths = {"user", "role"})
     List<UserRole> findAllByUserId(Long userId);
 
-    @EntityGraph(attributePaths = {"user", "role"})
+    // Los usuarios de un rol se devuelven con su foto (UserResponseDTO): el perfil viene en la misma consulta.
+    @EntityGraph(attributePaths = {"user", "user.profile", "role"})
     List<UserRole> findAllByRoleId(Long roleId);
 
     Optional<UserRole> findByUserIdAndRoleId(

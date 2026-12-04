@@ -19,6 +19,12 @@ public class Role {
     // AdminGuard lo protege para que la plataforma nunca se quede sin quien la administre.
     public static final String ADMIN_NAME = "Administrador";
 
+    // Roles que crea DatabaseSeeder para las HU de hinchas y jugadores. El chat (HU-GH-01) los usa para
+    // saber si un contacto es hincha o jugador.
+    public static final String FAN_NAME = "Aficionado";
+
+    public static final String PLAYER_NAME = "Jugador";
+
     @Id
     @GeneratedValue(
             strategy = GenerationType.IDENTITY

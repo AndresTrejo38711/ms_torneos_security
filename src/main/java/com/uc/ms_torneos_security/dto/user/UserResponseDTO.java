@@ -17,4 +17,8 @@ public class UserResponseDTO {
     boolean enabled;
 
     boolean twoFactorEnabled;
+
+    // La foto de su perfil ("data:image/..." o una URL), para mostrarla en las listas de usuarios.
+    // null si no tiene perfil o su perfil no tiene foto.
+    String photo;
 }
