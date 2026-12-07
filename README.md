@@ -101,7 +101,8 @@ En los arranques siguientes solo crea lo que falte. Por ejemplo, si al rol Admin
 
 - **Sesión:** al iniciar sesión se guarda una sesión en la base y se entrega un JWT firmado con `JWT_SECRET`, que dura 30 minutos. Se envía en cada petición como `Authorization: Bearer <token>`. Cerrar sesión o desactivar al usuario lo deja sin valor aunque no haya vencido.
 - **Rutas públicas:** registro, login, `2fa/verify`, recuperar contraseña y el login con Google o GitHub.
-- **Rutas que solo piden sesión:** `/api/auth/me`, `/api/auth/me/profile`, `/api/auth/logout`, activar o desactivar el 2FA y la validación remota de permisos.
+- **Rutas que solo piden sesión:** `/api/auth/me`, `/api/auth/me/profile`, `/api/auth/me/account-types`, `/api/auth/logout`, activar o desactivar el 2FA y las rutas internas (`/api/internal/security/...`).
+- **Hincha o jugador (herencia de Usuario):** quien crea su cuenta queda sin rol y completa su perfil con `POST /api/auth/me/account-types` (`{"type": "HINCHA"}` o `{"type": "JUGADOR"}`; puede elegir los dos). Hincha recibe el rol Aficionado al instante. Jugador recibe "Aspirante a jugador", que solo deja enviar su solicitud en ms_torneos_deportiva; cuando un administrador la aprueba allá, ese microservicio llama a `POST /api/internal/security/player-accounts` con el JWT del administrador y el rol cambia a Jugador. Si a alguien le dan el rol Jugador a mano, envía la misma solicitud para que su cuenta quede ligada a su ficha. En el chat, quien es las dos cosas aparece con las dos etiquetas (`kinds: ["JUGADOR", "HINCHA"]` en `chat-contacts`). Los datos de hincha y de jugador (las tablas hijas `fans` y `players`) viven en ms_torneos_deportiva y guardan el id del usuario de aquí.
 - **Validación remota de permisos:** otro microservicio reenvía el JWT que recibió y pregunta si ese usuario puede usar una URL y un método (`POST /api/internal/security/permissions-validation` con `{"url": "/torneos/tournaments/15", "method": "DELETE"}`). Responde 200 con `{"allowed": true}` o `{"allowed": false}`; el microservicio que pregunta convierte el `false` en 403, y si este servicio no responde, no ejecuta la operación. La URL se compara con las rutas de los permisos igual que las de este servicio (`/15` coincide con `/{id}`); para que no se confundan rutas iguales de dos microservicios, regístralas con un prefijo del servicio.
 - **Todas las demás piden un permiso.** Cada permiso es un recurso más una operación (por ejemplo, `usuarios · LIST`) con las rutas que habilita. En cada petición se revisa si algún rol del usuario lo tiene; si no, responde 403. Los cambios en los permisos de un rol aplican de inmediato, sin volver a iniciar sesión.
 - **Protección del administrador** (`AdminGuard`): nadie puede desactivarse, eliminarse ni quitarse el rol Administrador a sí mismo; siempre debe quedar un administrador activo; y el rol Administrador no se puede renombrar.
@@ -115,6 +116,7 @@ En los arranques siguientes solo crea lo que falte. Por ejemplo, si al rol Admin
 | `/api/auth/2fa` | `verify`, `enable`, `disable` | SE-10 | Pública o con sesión |
 | `/api/auth/password` | `forgot`, `reset` | SE-09 | Pública |
 | `/api/auth/me/profile` | Ver, crear y editar el perfil propio | SE-02 | Con sesión |
+| `/api/auth/me/account-types` | Completar el perfil: elegir ser hincha o jugador | — | Con sesión |
 | `/oauth2/authorization/{google\|github}` | Iniciar sesión con un proveedor | SE-08 | Pública |
 | `/api/users` | Usuarios: crear, listar, editar, eliminar, detalle, activar y desactivar | SE-01 | Permiso `usuarios` |
 | `/api/users/{userId}/profile` | Perfil de cualquier usuario | SE-02 | Permiso `perfiles` |
@@ -123,6 +125,8 @@ En los arranques siguientes solo crea lo que falte. Por ejemplo, si al rol Admin
 | `/api/permissions` | Permisos y las rutas de cada uno | SE-05 | Permiso `permisos` |
 | `/api/role-permissions` | Permisos de cada rol, la matriz y los permisos efectivos de un usuario | SE-06 | Permiso `asignacion-permisos` |
 | `/api/internal/security/permissions-validation` | Otro microservicio pregunta si el usuario del token tiene permiso para una URL y un método | — | Con sesión |
+| `/api/internal/security/chat-contacts` | ms_torneos_deportiva busca por correo a un contacto del chat | GH-01 | Con sesión; solo responde a quien puede iniciar chats |
+| `/api/internal/security/player-accounts` | ms_torneos_deportiva pide que una cuenta pase de aspirante a jugador, al aprobar su solicitud | — | Con sesión; solo responde a quien puede aprobar solicitudes de jugador |
 
 ## Errores
 

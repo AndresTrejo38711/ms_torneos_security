@@ -25,6 +25,11 @@ public class Role {
 
     public static final String PLAYER_NAME = "Jugador";
 
+    // Rol temporal de quien eligió "soy jugador" al completar su perfil y espera que un administrador lo
+    // valide: solo deja enviar y consultar su solicitud en ms_torneos_deportiva. Al aprobarla se cambia
+    // por PLAYER_NAME.
+    public static final String PLAYER_APPLICANT_NAME = "Aspirante a jugador";
+
     @Id
     @GeneratedValue(
             strategy = GenerationType.IDENTITY

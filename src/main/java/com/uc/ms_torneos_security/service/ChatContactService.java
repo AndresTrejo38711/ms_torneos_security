@@ -14,6 +14,9 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
+import java.util.List;
+
 // HU-GH-01: ms_torneos_deportiva busca aquí, por correo, a quien quiere escribirle un usuario (y al
 // propio usuario, para su nombre y su foto). Solo lo puede consultar quien puede iniciar un chat: así
 // este endpoint no sirve para averiguar correos registrados sin tener el permiso.
@@ -46,27 +49,31 @@ public class ChatContactService {
                         ErrorCase.NOT_FOUND,
                         "No hay ningún usuario registrado con el correo " + wanted
                 ));
-        String kind = kindOf(user.getId());
+        List<String> kinds = kindsOf(user.getId());
+        String kind = kinds.isEmpty() ? null : kinds.get(0);
         // El nombre y la foto solo de quien se puede contactar (hincha o jugador) o de uno mismo: con el
         // correo de un administrador solo se sabe que existe y que no está disponible para chatear.
         if (kind == null && !user.getId().equals(callerId)) {
-            return new ChatContactResponseDTO(user.getId(), null, user.getEmail(), user.isEnabled(), null, null);
+            return new ChatContactResponseDTO(
+                    user.getId(), null, user.getEmail(), user.isEnabled(), null, kinds, null);
         }
         String photo = profileRepository.findByUserId(user.getId())
                 .map(Profile::getPhoto)
                 .orElse(null);
         return new ChatContactResponseDTO(
-                user.getId(), user.getName(), user.getEmail(), user.isEnabled(), kind, photo);
+                user.getId(), user.getName(), user.getEmail(), user.isEnabled(), kind, kinds, photo);
     }
 
-    // Si tiene los dos roles, cuenta como jugador.
-    private String kindOf(Long userId) {
+    // Herencia Usuario → Hincha / Jugador: una persona puede ser las dos cosas (Dayro Moreno es jugador
+    // del Once Caldas y también su hincha). Van todos sus tipos, el jugador primero.
+    private List<String> kindsOf(Long userId) {
+        List<String> kinds = new ArrayList<>();
         if (userRoleRepository.existsByUserIdAndRoleName(userId, Role.PLAYER_NAME)) {
-            return "JUGADOR";
+            kinds.add("JUGADOR");
         }
         if (userRoleRepository.existsByUserIdAndRoleName(userId, Role.FAN_NAME)) {
-            return "HINCHA";
+            kinds.add("HINCHA");
         }
-        return null;
+        return kinds;
     }
 }

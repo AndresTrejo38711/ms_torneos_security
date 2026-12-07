@@ -56,6 +56,9 @@ public class SecurityConfig {
                         // cerrar su sesión y activar o desactivar el 2FA de su propia cuenta.
                         .requestMatchers("/api/auth/me", "/api/auth/me/profile", "/api/auth/logout",
                                 "/api/auth/2fa/enable", "/api/auth/2fa/disable").authenticated()
+                        // "Completa tu perfil": quien acaba de crear su cuenta todavía no tiene ningún
+                        // rol y aquí elige si es hincha o jugador.
+                        .requestMatchers(HttpMethod.POST, "/api/auth/me/account-types").authenticated()
                         // Validación remota de permisos: pide un token válido, pero no pasa por la
                         // autorización dinámica de su propia URL; el permiso que se evalúa es el de
                         // la URL y el método que llegan en el cuerpo.
@@ -65,6 +68,10 @@ public class SecurityConfig {
                         // que quien pregunta pueda iniciar chats.
                         .requestMatchers(HttpMethod.GET,
                                 "/api/internal/security/chat-contacts").authenticated()
+                        // Aprobar a un jugador: igual, solo token válido; el servicio revisa que quien
+                        // lo pide pueda aprobar solicitudes de jugador.
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/internal/security/player-accounts").authenticated()
                         // Todo lo demás: token válido Y permiso de alguno de sus roles.
                         .anyRequest().access(dynamicAuthorizationManager)
                 )

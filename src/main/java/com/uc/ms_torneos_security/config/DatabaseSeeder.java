@@ -52,14 +52,18 @@ public class DatabaseSeeder implements CommandLineRunner {
     private static final String SPORTS_ADMIN_ROLE = "Administrador deportivo";
 
     // Rol de las HU que dicen "Como aficionado..." (Anexo 3: métodos de pago y apuestas; Anexo 4: boletos).
-    // Se crea aquí, pero nadie lo recibe solo: quien se registra queda sin rol y el administrador se
-    // lo asigna.
+    // Se crea aquí. Quien se registra queda sin rol y lo recibe al elegir "soy hincha" en "Completa tu
+    // perfil" (AccountTypeService); el administrador también lo puede asignar a mano.
     private static final String FAN_ROLE = Role.FAN_NAME;
 
     // Rol de los jugadores con cuenta en la plataforma (HU-GH-01: "chatear con otros hinchas o
-    // jugadores"). Como el Aficionado, se crea aquí y lo asigna el administrador. No se enlaza con la
-    // ficha del jugador de Gestión deportiva, que no tiene cuenta ni correo.
+    // jugadores"). Se recibe cuando un administrador aprueba la solicitud de jugador en
+    // ms_torneos_deportiva, que ahí mismo enlaza la cuenta con la ficha del jugador (players.user_id).
     private static final String PLAYER_ROLE = Role.PLAYER_NAME;
+
+    // Rol temporal de quien eligió "soy jugador" y espera esa aprobación: solo deja enviar, consultar y
+    // corregir su propia solicitud.
+    private static final String PLAYER_APPLICANT_ROLE = Role.PLAYER_APPLICANT_NAME;
 
     // Permisos de COMPETITIONS_PERMISSIONS que el Aficionado también necesita: el catálogo de métodos de
     // pago (para elegir el tipo al registrar el suyo) y ver el seguimiento en vivo de un partido (la
@@ -170,7 +174,26 @@ public class DatabaseSeeder implements CommandLineRunner {
                     delete(SPORTS + "/player-skills/{playerId}/{skillId}")),
 
             // HU-GD-08
-            permission("perfil-deportivo", Operation.VIEW, get(SPORTS + "/players/{id}/profile"))
+            permission("perfil-deportivo", Operation.VIEW, get(SPORTS + "/players/{id}/profile")),
+
+            // Herencia Usuario → Jugador: las solicitudes de quienes se registraron como jugador. Aprobar
+            // (enlaza la cuenta con su ficha o la crea) y rechazar son actualizaciones.
+            permission("solicitudes-jugador", Operation.VIEW, get(SPORTS + "/player-requests/{id}")),
+            permission("solicitudes-jugador", Operation.LIST, get(SPORTS + "/player-requests")),
+            permission("solicitudes-jugador", Operation.UPDATE,
+                    patch(SPORTS + "/player-requests/{id}/approve"),
+                    patch(SPORTS + "/player-requests/{id}/reject"))
+    );
+
+    // Herencia Usuario → Jugador, lo que hace sobre sí mismo quien pidió ser jugador (también
+    // GESTION_DEPORTIVA): enviar su solicitud con los datos de su ficha, consultarla y corregirla. Va al
+    // rol "Aspirante a jugador" y al Jugador: a quien un administrador le dio el rol Jugador a mano
+    // todavía le falta enviar sus datos para que su cuenta quede ligada a su ficha. Quien ya tiene la
+    // ficha ligada no puede enviar otra ni cambiar la aprobada: eso lo rechaza ms_torneos_deportiva.
+    private static final List<PermissionSeed> PLAYER_ACCOUNT_PERMISSIONS = List.of(
+            permission("solicitud-jugador", Operation.VIEW, get(SPORTS + "/player-requests/me")),
+            permission("solicitud-jugador", Operation.CREATE, post(SPORTS + "/player-requests")),
+            permission("solicitud-jugador", Operation.UPDATE, put(SPORTS + "/player-requests/me"))
     );
 
     // Módulo GESTION_COMPETENCIAS: también ms_torneos_deportiva (Anexo 3), con el mismo prefijo.
@@ -274,7 +297,11 @@ public class DatabaseSeeder implements CommandLineRunner {
             permission("apuestas", Operation.LIST, get(SPORTS + "/bets"), get(SPORTS + "/betting/matches")),
             permission("apuestas", Operation.CREATE, post(SPORTS + "/bets")),
             permission("apuestas", Operation.UPDATE, put(SPORTS + "/bets/{id}"),
-                    patch(SPORTS + "/bets/{id}/cancel"))
+                    patch(SPORTS + "/bets/{id}/cancel")),
+
+            // Herencia Usuario → Hincha: registrar su perfil de hincha (su fila en fans, con el id de su
+            // usuario) al completar el perfil.
+            permission("perfil-hincha", Operation.CREATE, post(SPORTS + "/fans/me"))
     );
 
     // Módulo GESTION_ESCENARIOS: también ms_torneos_deportiva (Anexo 4), con el mismo prefijo.
@@ -367,6 +394,8 @@ public class DatabaseSeeder implements CommandLineRunner {
     public void run(String... args) {
         SeededPermissions security = findOrCreatePermissions(ModuleType.ADMINISTRACION, SECURITY_PERMISSIONS);
         SeededPermissions sports = findOrCreatePermissions(ModuleType.GESTION_DEPORTIVA, SPORTS_PERMISSIONS);
+        SeededPermissions playerAccount = findOrCreatePermissions(
+                ModuleType.GESTION_DEPORTIVA, PLAYER_ACCOUNT_PERMISSIONS);
         SeededPermissions competitions = findOrCreatePermissions(
                 ModuleType.GESTION_COMPETENCIAS, COMPETITIONS_PERMISSIONS);
         SeededPermissions fans = findOrCreatePermissions(ModuleType.GESTION_COMPETENCIAS, FAN_PERMISSIONS);
@@ -379,6 +408,7 @@ public class DatabaseSeeder implements CommandLineRunner {
                 .orElseGet(() -> createRole(ADMIN_ROLE, "Acceso total a la plataforma"));
         grant(adminRole, security.all());
         grant(adminRole, sports.all());
+        grant(adminRole, playerAccount.all());
         grant(adminRole, competitions.all());
         grant(adminRole, fans.all());
         grant(adminRole, venues.all());
@@ -409,7 +439,8 @@ public class DatabaseSeeder implements CommandLineRunner {
         }
 
         seedFanRole(competitions, fans, venueFans, chat);
-        seedPlayerRole(chat);
+        seedPlayerRole(chat, playerAccount);
+        seedPlayerApplicantRole(playerAccount);
 
         User admin = findOrCreateAdmin();
         if (!userRoleRepository.existsByUserIdAndRoleId(admin.getId(), adminRole.getId())) {
@@ -420,7 +451,8 @@ public class DatabaseSeeder implements CommandLineRunner {
         }
 
         log.info("Administrador listo: {} con el rol {} ({} permisos)", adminEmail, ADMIN_ROLE,
-                security.all().size() + sports.all().size() + competitions.all().size() + fans.all().size()
+                security.all().size() + sports.all().size() + playerAccount.all().size()
+                        + competitions.all().size() + fans.all().size()
                         + venues.all().size() + venueFans.all().size() + chat.all().size());
     }
 
@@ -450,19 +482,40 @@ public class DatabaseSeeder implements CommandLineRunner {
         }
     }
 
-    // El Jugador (HU-GH-01): por ahora solo el chat. Mismo criterio que los otros roles: todo al crearlo
-    // y, después, solo los permisos nuevos de su lista.
-    private void seedPlayerRole(SeededPermissions chat) {
+    // El Jugador: el chat (HU-GH-01) y su solicitud (la aprobada, o la que envía para ligar su ficha si
+    // el rol se lo dieron a mano). Mismo criterio que los otros roles: todo al crearlo y, después, solo
+    // los permisos nuevos de su lista.
+    private void seedPlayerRole(SeededPermissions chat, SeededPermissions playerAccount) {
         Role playerRole = roleRepository.findByNameIgnoreCase(PLAYER_ROLE).orElse(null);
         if (playerRole == null) {
             playerRole = createRole(PLAYER_ROLE, "Chatea con hinchas y otros jugadores de la plataforma");
-            grant(playerRole, chat.all());
-            log.info("Rol {} creado con {} permisos", PLAYER_ROLE, chat.all().size());
+            List<Permission> all = new ArrayList<>(chat.all());
+            all.addAll(playerAccount.all());
+            grant(playerRole, all);
+            log.info("Rol {} creado con {} permisos", PLAYER_ROLE, all.size());
             return;
         }
-        if (!chat.created().isEmpty()) {
-            grant(playerRole, chat.created());
-            log.info("Rol {}: recibió {} permisos nuevos", PLAYER_ROLE, chat.created().size());
+        List<Permission> created = new ArrayList<>(chat.created());
+        created.addAll(playerAccount.created());
+        if (!created.isEmpty()) {
+            grant(playerRole, created);
+            log.info("Rol {}: recibió {} permisos nuevos", PLAYER_ROLE, created.size());
+        }
+    }
+
+    // El aspirante a jugador: solo su solicitud. Nada más de la plataforma hasta que lo aprueben.
+    private void seedPlayerApplicantRole(SeededPermissions playerAccount) {
+        Role applicantRole = roleRepository.findByNameIgnoreCase(PLAYER_APPLICANT_ROLE).orElse(null);
+        if (applicantRole == null) {
+            applicantRole = createRole(PLAYER_APPLICANT_ROLE,
+                    "Se registró como jugador y espera que un administrador lo valide: solo puede enviar y consultar su solicitud");
+            grant(applicantRole, playerAccount.all());
+            log.info("Rol {} creado con {} permisos", PLAYER_APPLICANT_ROLE, playerAccount.all().size());
+            return;
+        }
+        if (!playerAccount.created().isEmpty()) {
+            grant(applicantRole, playerAccount.created());
+            log.info("Rol {}: recibió {} permisos nuevos", PLAYER_APPLICANT_ROLE, playerAccount.created().size());
         }
     }
 
